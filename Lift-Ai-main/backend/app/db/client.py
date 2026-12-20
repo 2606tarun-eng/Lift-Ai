@@ -1,8 +1,9 @@
-"""Optional Supabase persistence for LiftGuard AI.
+"""Supabase persistence over PostgREST (httpx).
 
+Uses the REST API directly rather than the Supabase SDK so both the new
+`sb_secret_` / `sb_publishable_` keys and legacy anon/service_role keys work.
 All functions are no-ops (``None`` / ``[]``) when Supabase is unconfigured, so
-the app keeps working in pure demo mode. The free Supabase plan gives a real
-Postgres database, Auth and Storage, which is where analysis logs live.
+the demo keeps running without cloud credentials.
 
 Tables: ``backend/app/db/migrations/001_init.sql`` (domain model) and
 ``backend/app/db/migrations/002_analysis_logs.sql`` (lightweight demo logs).
@@ -12,57 +13,53 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from functools import lru_cache
 from typing import Any
+
+import httpx
 
 from app.config import get_settings
 from app.schemas.lift import AnalysisResult
 
 logger = logging.getLogger(__name__)
 
-try:  # The supabase SDK is optional for local demo mode.
-    from supabase import create_client as _supabase_create_client
-except Exception:  # pragma: no cover - import guard
-    _supabase_create_client = None  # type: ignore[assignment]
+
+def _credentials() -> tuple[str, str]:
+    """Return (base_url, api_key) or empty strings when not configured."""
+    settings = get_settings()
+    return (
+        settings.supabase_url.rstrip("/"),
+        settings.supabase_service_role_key or settings.supabase_anon_key,
+    )
 
 
 def supabase_is_configured() -> bool:
-    """True when SUPABASE_URL and at least one key are present in the env."""
-    return get_settings().supabase_configured
+    """True when a Supabase URL and at least one key are present in the env."""
+    url, key = _credentials()
+    return bool(url and key)
 
 
-@lru_cache(maxsize=1)
-def get_supabase_client() -> Any | None:
-    """Return a cached service-role Supabase client, or ``None`` when unavailable.
-
-    The service-role key is preferred for server-side writes; the anon key is
-    only a fallback for read-only setups. Never expose the service-role key to
-    the browser - the frontend uses ``NEXT_PUBLIC_SUPABASE_ANON_KEY`` instead.
-    """
-    settings = get_settings()
-    key = settings.supabase_service_role_key or settings.supabase_anon_key
-    if not settings.supabase_url or not key:
-        return None
-    if _supabase_create_client is None:
-        logger.warning("supabase SDK is not installed; skipping client initialisation.")
-        return None
-    try:
-        return _supabase_create_client(settings.supabase_url, key)
-    except Exception:  # pragma: no cover - network / credential guard
-        logger.exception("Could not initialise the Supabase client.")
-        return None
+def _headers(key: str, *, return_representation: bool = False) -> dict[str, str]:
+    """New Supabase keys work as plain bearer/apikey headers on PostgREST."""
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    if return_representation:
+        headers["Prefer"] = "return=representation"
+    return headers
 
 
 def persist_analysis_result(user_id: str, result: AnalysisResult) -> str | None:
     """Insert one row into ``public.analysis_logs`` and return its id.
 
-    Stores a compact summary (score, reps, fault codes, insights, frame/error
-    counts), not every pose landmark, so a free 500 MB project can log many
-    sessions. Returns ``None`` when Supabase is not configured or the insert
-    fails - logging must never break an analysis.
+    Stores a compact summary (score, reps, fault codes, insights, counts), not
+    every pose landmark, so a free 500 MB project can log many sessions.
+    Returns ``None`` on any error - logging must never break an analysis.
     """
-    client = get_supabase_client()
-    if client is None:
+    url, key = _credentials()
+    if not url or not key:
         return None
     row: dict[str, Any] = {
         "user_id": user_id or "demo-user",
@@ -79,8 +76,14 @@ def persist_analysis_result(user_id: str, result: AnalysisResult) -> str | None:
         "insights": list(result.insights),
     }
     try:
-        response = client.table("analysis_logs").insert(row).execute()
-        rows = getattr(response, "data", None) or []
+        response = httpx.post(
+            f"{url}/rest/v1/analysis_logs",
+            headers=_headers(key, return_representation=True),
+            json=row,
+            timeout=10.0,
+        )
+        response.raise_for_status()
+        rows = response.json()
         return str(rows[0].get("id")) if rows else None
     except Exception:
         logger.exception("Could not persist analysis result for job %s", result.job_id)
@@ -89,19 +92,23 @@ def persist_analysis_result(user_id: str, result: AnalysisResult) -> str | None:
 
 def recent_analysis_logs(user_id: str = "demo-user", limit: int = 20) -> list[dict[str, Any]]:
     """Return the most recent analysis logs for a user (empty when unconfigured)."""
-    client = get_supabase_client()
-    if client is None:
+    url, key = _credentials()
+    if not url or not key:
         return []
     try:
-        response = (
-            client.table("analysis_logs")
-            .select("*")
-            .eq("user_id", user_id or "demo-user")
-            .order("created_at", desc=True)
-            .limit(limit)
-            .execute()
+        response = httpx.get(
+            f"{url}/rest/v1/analysis_logs",
+            headers=_headers(key),
+            params={
+                "user_id": f"eq.{user_id or 'demo-user'}",
+                "select": "*",
+                "order": "created_at.desc",
+                "limit": str(limit),
+            },
+            timeout=10.0,
         )
-        rows = getattr(response, "data", None) or []
+        response.raise_for_status()
+        rows = response.json()
         return [dict(row) for row in rows]
     except Exception:
         logger.exception("Could not read analysis logs for user %s", user_id)
