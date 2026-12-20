@@ -1,0 +1,26 @@
+# LiftGuard AI - backend dependencies (Python 3.12 recommended; MediaPipe wheels
+# are not yet published for every newer interpreter). All versions are pinned.
+
+# --- Web / API ---------------------------------------------------------------
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+pydantic==2.11.4
+pydantic-settings==2.9.1
+python-multipart==0.0.20
+httpx==0.28.1
+
+# --- Cloud integrations (optional at runtime; imported lazily / guarded) -----
+supabase==2.15.0
+psycopg[binary]==3.2.6
+snowflake-connector-python==3.15.0
+python-dotenv==1.1.0
+
+# --- Computer vision (guarded imports: the API boots even without these) -----
+# numpy is pinned <2 because MediaPipe 0.10.x wheels are built against NumPy 1.x.
+numpy==1.26.4
+opencv-python-headless==4.11.0.86
+mediapipe==0.10.21
+
+# --- Dev / CI ----------------------------------------------------------------
+pytest==8.3.5
+ruff==0.11.8

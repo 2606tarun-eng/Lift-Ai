@@ -1,0 +1,60 @@
+# Render Blueprint - LiftGuard AI FastAPI backend
+#
+# How to apply:
+#   1. Push liftguard-ai to GitHub.
+#   2. Render Dashboard -> Blueprints -> New Blueprint Instance -> pick the repo.
+#   3. Set "Blueprint Path" to `infra/render.yaml` (or move this file to the repo root).
+#   4. Fill in the `sync: false` secrets in the Render dashboard.
+# The Next.js frontend deploys separately on Vercel (see infra/vercel.json).
+
+services:
+  - type: web
+    name: liftguard-api
+    runtime: python
+    region: oregon
+    plan: starter # switch to "free" for a hobby deploy (spins down when idle)
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    # NOTE: the container filesystem is ephemeral on Render. Uploads and
+    # snapshots under UPLOAD_DIR vanish on redeploy. TODO(prod): attach a Render
+    # Disk or move artefacts to Supabase Storage before enabling CV processing.
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: APP_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: ENABLE_CV_PROCESSING
+        value: "false"
+      - key: MAX_UPLOAD_MB
+        value: "200"
+      # Comma-separated Vercel production + preview origins, e.g.
+      # https://liftguard-ai.vercel.app,https://liftguard-ai-git-main.vercel.app
+      - key: FRONTEND_ORIGINS
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_DB_URL
+        sync: false
+      - key: SNOWFLAKE_ACCOUNT
+        sync: false
+      - key: SNOWFLAKE_USER
+        sync: false
+      - key: SNOWFLAKE_PASSWORD
+        sync: false
+      - key: SNOWFLAKE_ROLE
+        sync: false
+      - key: SNOWFLAKE_WAREHOUSE
+        sync: false
+      - key: SNOWFLAKE_DATABASE
+        value: LIFTGUARD
+      - key: SNOWFLAKE_SCHEMA
+        value: ANALYTICS

@@ -1,0 +1,146 @@
+@import "tailwindcss";
+@import "../figma/tokens.css";
+
+/*
+ * Map the raw Figma tokens (src/figma/tokens.css) into Tailwind v4 theme
+ * tokens. The first block is the canonical Figma Make palette used by the
+ * imported frontend in `src/figma/app/`; the second block keeps the legacy
+ * scaffold tokens so the earlier placeholder components still compile.
+ */
+@theme inline {
+  /* Figma Make tokens (canonical) */
+  --color-obsidian: var(--lg-color-obsidian);
+  --color-rail: var(--lg-color-rail);
+  --color-panel: var(--lg-color-panel);
+  --color-raised: var(--lg-color-raised);
+  --color-card-edge: var(--lg-color-card-edge);
+  --color-card-active: var(--lg-color-card-active);
+  --color-card-inset: var(--lg-color-card-inset);
+  --color-line: var(--lg-color-line);
+  --color-muted: var(--lg-color-muted);
+  --color-chalk: var(--lg-color-chalk);
+  --color-sage: var(--lg-color-sage);
+  --color-rust: var(--lg-color-rust);
+
+  --font-sans: var(--lg-font-sans);
+  --font-display: var(--lg-font-display);
+  --font-mono: var(--lg-font-mono);
+
+  --radius-card: var(--lg-radius-card);
+  --shadow-card: var(--lg-shadow-card);
+  --animate-boot: boot 1.3s ease-out both;
+
+  /* Legacy scaffold tokens */
+  --color-obsidian-deep: var(--lg-color-obsidian-deep);
+  --color-charcoal: var(--lg-color-charcoal);
+  --color-charcoal-raised: var(--lg-color-charcoal-raised);
+  --color-slate: var(--lg-color-slate);
+  --color-mist: var(--lg-color-mist);
+  --color-chalk-muted: var(--lg-color-chalk-muted);
+  --color-ash: var(--lg-color-ash);
+  --color-hairline: var(--lg-color-hairline);
+  --color-hairline-strong: var(--lg-color-hairline-strong);
+  --color-sage-soft: var(--lg-color-sage-soft);
+  --color-amber: var(--lg-color-amber);
+  --color-amber-soft: var(--lg-color-amber-soft);
+  --color-rust-soft: var(--lg-color-rust-soft);
+  --radius-chip: var(--lg-radius-sm);
+  --radius-panel: var(--lg-radius-lg);
+  --shadow-panel: var(--lg-shadow-panel);
+  --ease-smooth: var(--lg-ease-out);
+}
+
+/* Loading bar animation used by the Figma loading screen (`animate-boot`). */
+@keyframes boot {
+  from {
+    transform: scaleX(0.08);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100vh;
+    background: var(--lg-color-obsidian);
+    color: var(--lg-color-chalk);
+    font-family: var(--lg-font-sans);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    text-rendering: optimizeLegibility;
+  }
+
+  button:not(:disabled),
+  summary,
+  select,
+  input[type="range"] {
+    cursor: pointer;
+  }
+
+  :where(a, button, input, select, textarea, summary, [role="button"], [role="tab"]):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgba(241, 240, 237, 0.18);
+    color: var(--lg-color-chalk);
+  }
+
+  code,
+  kbd,
+  samp {
+    font-family: var(--lg-font-mono);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(241, 240, 237, 0.16) transparent;
+  }
+}
+
+@layer components {
+  /* Legacy scaffold helpers (placeholder components in src/components/). */
+  .lg-grid-bg {
+    background-image:
+      linear-gradient(to right, rgba(242, 241, 236, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(242, 241, 236, 0.05) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 45%, black 20%, transparent 78%);
+    mask-image: radial-gradient(ellipse at 50% 45%, black 20%, transparent 78%);
+  }
+
+  .lg-eyebrow {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--lg-color-ash);
+  }
+
+  .lg-panel {
+    border: 1px solid var(--lg-color-hairline);
+    border-radius: var(--lg-radius-lg);
+    background-color: var(--lg-color-charcoal);
+    box-shadow: var(--lg-shadow-panel);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

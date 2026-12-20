@@ -1,0 +1,65 @@
+# LiftGuard AI - local Docker stack
+#
+#   docker compose up --build                      # backend only  -> http://localhost:8000
+#   docker compose --profile frontend up --build   # backend + web -> http://localhost:3000
+#
+# Values are interpolated from the repo-root .env when present; the defaults
+# below keep the stack runnable with zero configuration (demo mode, CV off).
+
+services:
+  backend:
+    build:
+      context: ./backend
+    image: liftguard-ai-backend:local
+    container_name: liftguard-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      ENABLE_CV_PROCESSING: ${ENABLE_CV_PROCESSING:-false}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://localhost:3001}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+      UPLOAD_DIR: /app/tmp/uploads
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      SUPABASE_DB_URL: ${SUPABASE_DB_URL:-}
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
+      SNOWFLAKE_USER: ${SNOWFLAKE_USER:-}
+      SNOWFLAKE_PASSWORD: ${SNOWFLAKE_PASSWORD:-}
+      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-}
+      SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-}
+      SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE:-LIFTGUARD}
+      SNOWFLAKE_SCHEMA: ${SNOWFLAKE_SCHEMA:-ANALYTICS}
+    volumes:
+      # Named volume keeps uploads/snapshots writable by the non-root container user.
+      - backend_uploads:/app/tmp/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  frontend:
+    # Optional: start with `docker compose --profile frontend up --build`.
+    profiles: ["frontend"]
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    image: liftguard-ai-frontend:local
+    container_name: liftguard-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  backend_uploads:
