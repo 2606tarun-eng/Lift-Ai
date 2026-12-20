@@ -17,8 +17,10 @@ no-ops when unconfigured and Cortex falls back to Claude/Gemini/template.
 1. Create a free project at https://database.new
 2. In **SQL Editor**, run `backend/app/db/migrations/001_init.sql`, then
    `backend/app/db/migrations/002_analysis_logs.sql`.
-3. Copy **Project URL** and **service_role** key (Settings → API). Never put
-   the service_role key in the frontend or commit it.
+3. Settings → API se **Project URL**, **secret key** (nayi UI me `sb_secret_...`,
+   purana `service_role`) aur **publishable key** (`sb_publishable_...`, purana
+   `anon`) copy karo. Secret key sirf Render/backend me; publishable key
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` me. Frontend ya git me secret key kabhi nahi.
 4. Every completed upload writes one compact row to `public.analysis_logs`
    (score, reps, fault codes, insights, counts). Read them with
    `GET /api/v1/logs?user_id=demo-user&limit=20`.
