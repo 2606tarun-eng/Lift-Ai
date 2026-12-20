@@ -149,10 +149,14 @@ class CoachExplainRequest(LiftModel):
 
 
 class CoachExplainResponse(LiftModel):
-    """Plain-language coaching summary; ``source`` says which model (or the template) wrote it."""
+    """Plain-language coaching summary; ``source`` says whether Gemini or a template wrote it."""
 
     summary: str
+<<<<<<< HEAD
     source: Literal["snowflake_cortex", "claude", "gemini", "template"]
+=======
+    source: Literal["gemini", "template"]
+>>>>>>> 54fc4c1 (Switch coaching to Gemini via AICredits)
 
 
 class HealthResponse(LiftModel):

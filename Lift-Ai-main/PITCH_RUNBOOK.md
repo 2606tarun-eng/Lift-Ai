@@ -5,7 +5,7 @@
 # 1) backend (Python 3.12)
 cd backend && python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp ../.env.example ../.env        # ENABLE_CV_PROCESSING=true, add ANTHROPIC_API_KEY if you have one
+cp ../.env.example ../.env        # ENABLE_CV_PROCESSING=true, add GEMINI_API_KEY if you have one
 uvicorn app.main:app --port 8000
 
 # 2) frontend
@@ -18,7 +18,7 @@ and work with no backend, so use them if the venue Wi-Fi or a live upload misbeh
 ## What is real now
 - Upload -> MediaPipe pose tracking -> rep counting -> per-rep rounded-back verdict -> fault frame with skeleton.
 - Score = % of detected reps without a rounded-back flag.
-- Coaching text from Claude when `ANTHROPIC_API_KEY` is set (it only sees the measured results), else a template.
+- Coaching text from Gemini when `GEMINI_API_KEY` is set (it only sees the measured results), else a template.
 
 ## What to say (all true)
 - "Detects rounded-back deadlifts from a normal side-on phone video."

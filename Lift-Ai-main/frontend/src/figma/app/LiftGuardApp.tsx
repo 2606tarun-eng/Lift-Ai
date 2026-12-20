@@ -318,7 +318,11 @@ function Insights({ summary, time }: { summary: Summary; time: number }) {
       {(summary.real ? [['Trunk peak',`${summary.spine}°`],['Min hip',`${summary.hip}°`],['Bar Path','n/a'],['Reps',`${summary.real.reps}`]] : [['Spine',`${summary.spine}°`],['Hip',`${summary.hip}°`],['Bar Path',summary.path],['Reps',`${Math.min(5, 1 + Math.floor(time / 1.5))}/5`]]).map(([key,value],i) => <div key={key} className={`flex min-w-0 flex-wrap items-center justify-between gap-x-2 border-line px-2.5 py-1.5 ${i < 2 ? 'border-b' : ''} ${i % 2 === 0 ? 'border-r' : ''}`}><dt className="text-muted">{key}</dt><dd className="font-semibold">{value}</dd></div>)}
     </dl>
     <div className={`mt-2 rounded-lg border px-2.5 py-2 ${summary.good ? sage : rust}`}><div className="flex items-center gap-2 text-xs font-semibold tracking-[.08em]"><Icon name={summary.good ? 'check' : 'warn'} size={15} />{summary.good ? 'CORRECT FORM' : summary.real ? (summary.real.faultTime === null ? 'NO REP FOUND' : `ERROR DETECTED · ${clock(summary.real.faultTime)}`) : 'ERROR DETECTED · 0:03'}</div><p className="mt-1 font-medium">{summary.issue}</p></div>
+<<<<<<< HEAD
     <p className="mt-2 text-muted"><strong className="font-semibold text-chalk">Coaching cue:</strong> {summary.cue}{summary.real && ['snowflake_cortex', 'claude', 'gemini'].includes(summary.real.coachSource) && <span className="ml-1 text-xs">(written by {summary.real.coachSource === 'snowflake_cortex' ? 'Snowflake Cortex AI' : summary.real.coachSource === 'claude' ? 'Claude' : 'Gemini'} from the measured angles)</span>}</p>
+=======
+    <p className="mt-2 text-muted"><strong className="font-semibold text-chalk">Coaching cue:</strong> {summary.cue}{summary.real?.coachSource === 'gemini' && <span className="ml-1 text-xs">(written by Gemini from the measured angles)</span>}</p>
+>>>>>>> 54fc4c1 (Switch coaching to Gemini via AICredits)
     {summary.real && <ul className="mt-2 list-disc space-y-1 pl-4 text-muted">{summary.real.verdicts.slice(0, 3).map(line => <li key={line}>{line}</li>)}</ul>}
   </Panel>
 }

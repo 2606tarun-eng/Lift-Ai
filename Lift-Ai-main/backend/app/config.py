@@ -47,11 +47,12 @@ class Settings(BaseSettings):
     max_upload_mb: int = 200
     upload_dir: Path = BACKEND_DIR / "tmp" / "uploads"
 
-    # -- Claude coaching layer (optional; template text is used when no key) ---
-    anthropic_api_key: str = ""
-    anthropic_model: str = "claude-sonnet-5-5"
+    # -- Gemini coaching layer (optional; template text is used when no key) ---
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    # Leave empty to call Google directly (AIza... key). Set to an OpenAI-compatible
+    # gateway such as https://api.aicredits.in/v1 to use a reseller key instead.
+    gemini_base_url: str = ""
 
     # -- Supabase (server-side, optional) -------------------------------------
     supabase_url: str = ""

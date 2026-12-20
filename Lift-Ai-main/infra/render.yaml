@@ -32,6 +32,12 @@ services:
         value: "false"
       - key: MAX_UPLOAD_MB
         value: "200"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GEMINI_BASE_URL
+        sync: false
       # Comma-separated Vercel production + preview origins, e.g.
       # https://liftguard-ai.vercel.app,https://liftguard-ai-git-main.vercel.app
       - key: FRONTEND_ORIGINS

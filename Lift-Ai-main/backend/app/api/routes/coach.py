@@ -101,7 +101,7 @@ _COACH_SYSTEM: Final[str] = (
 
 
 def _template_summary(payload: CoachExplainRequest) -> str:
-    """Deterministic coaching text used when no Claude API key is configured."""
+    """Deterministic coaching text used when no Gemini API key is configured."""
     if payload.rep_count == 0:
         return (
             "No complete rep was detected. Film side-on with your whole body in frame, "
@@ -122,14 +122,68 @@ def _template_summary(payload: CoachExplainRequest) -> str:
     )
 
 
-def _measured_text(payload: CoachExplainRequest) -> str:
-    return (
+def _call_llm(system: str, user: str, max_tokens: int = 4096) -> tuple[str, dict]:
+    """Call Gemini (direct) or an OpenAI-compatible gateway. Returns (text, raw_info).
+
+    Raises httpx.HTTPStatusError on a non-2xx reply so callers can report the reason.
+    """
+    settings = get_settings()
+    key = settings.gemini_api_key.strip().strip("\"'")
+    base = settings.gemini_base_url.strip().rstrip("/")
+    if base:
+        # OpenAI-compatible gateway (e.g. AICredits): POST {base}/chat/completions
+        response = httpx.post(
+            f"{base}/chat/completions",
+            headers={"Authorization": f"Bearer {key}", "content-type": "application/json"},
+            json={
+                "model": settings.gemini_model,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                "max_tokens": max_tokens,
+                "temperature": 0.4,
+            },
+            timeout=60.0,
+        )
+        response.raise_for_status()
+        choices = response.json().get("choices") or []
+        message = (choices[0].get("message") or {}) if choices else {}
+        text = (message.get("content") or "").strip()
+        return text, {"finish_reason": choices[0].get("finish_reason") if choices else None}
+    # Google's native Gemini API
+    response = httpx.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent",
+        headers={"x-goog-api-key": key, "content-type": "application/json"},
+        json={
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            # Gemini 2.5 spends part of this budget on internal "thinking".
+            "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.4},
+        },
+        timeout=60.0,
+    )
+    response.raise_for_status()
+    candidates = response.json().get("candidates") or []
+    parts = (candidates[0].get("content") or {}).get("parts", []) if candidates else []
+    text = "".join(part.get("text", "") for part in parts).strip()
+    return text, {"finish_reason": candidates[0].get("finishReason") if candidates else None}
+
+
+@router.post("/explain", response_model=CoachExplainResponse)
+def explain_results(payload: CoachExplainRequest) -> CoachExplainResponse:
+    """Turn measured analysis results into coaching text (Gemini when configured)."""
+    settings = get_settings()
+    if not settings.gemini_api_key:
+        return CoachExplainResponse(summary=_template_summary(payload), source="template")
+    measured = (
         f"Exercise: {payload.exercise}\n"
         f"Form score: {payload.form_score_pct:.0f}%\n"
         f"Reps detected: {payload.rep_count}\n"
         f"Fault codes: {', '.join(payload.fault_codes) or 'none'}\n"
         "Findings:\n" + "\n".join(f"- {line}" for line in payload.insights)
     )
+<<<<<<< HEAD
 
 
 def _call_claude(api_key: str, model: str, measured: str) -> str:
@@ -239,4 +293,59 @@ def explain_results(payload: CoachExplainRequest) -> CoachExplainResponse:
                 return CoachExplainResponse(summary=text, source=source)  # type: ignore[arg-type]
         except Exception:  # noqa: BLE001 - coaching text must never break the analysis flow
             logger.exception("%s coaching call failed", source)
+=======
+    try:
+        text, info = _call_llm(_COACH_SYSTEM, measured)
+        if text:
+            return CoachExplainResponse(summary=text, source="gemini")
+        logger.warning("LLM returned no text (finish reason: %s)", info.get("finish_reason"))
+    except Exception:  # noqa: BLE001 - coaching text must never break the analysis flow
+        logger.exception("Gemini coaching call failed; using template text")
+>>>>>>> 54fc4c1 (Switch coaching to Gemini via AICredits)
     return CoachExplainResponse(summary=_template_summary(payload), source="template")
+
+
+@router.get("/diagnose")
+def diagnose_gemini() -> dict:
+    """Open http://localhost:8000/api/v1/coach/diagnose to see why the LLM is (not) used."""
+    settings = get_settings()
+    key = settings.gemini_api_key
+    base = settings.gemini_base_url.strip()
+    report: dict = {
+        "key_loaded": bool(key),
+        "key_length": len(key),
+        "key_preview": f"{key[:4]}...{key[-3:]}" if len(key) > 8 else "",
+        "key_has_whitespace_or_quotes": bool(key) and (key != key.strip() or any(c in key for c in "\"'")),
+        "mode": f"gateway: {base}" if base else "google direct",
+        "model": settings.gemini_model,
+    }
+    if not key:
+        report["problem"] = (
+            "GEMINI_API_KEY is empty in the backend process. Check the .env location "
+            "(repo root or backend/), the exact name GEMINI_API_KEY, and restart the backend."
+        )
+        return report
+    try:
+        text, info = _call_llm("Reply with exactly one word.", "Say: ok", max_tokens=256)
+        report["http_status"] = 200
+        report["reply"] = text
+        report["finish_reason"] = info.get("finish_reason")
+        report["problem"] = None if text else "The model answered but returned no text (see finish_reason)."
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        report["http_status"] = status
+        try:
+            report["provider_error"] = exc.response.json()
+        except Exception:  # noqa: BLE001
+            report["provider_error"] = exc.response.text[:500]
+        report["problem"] = {
+            400: "Bad request, invalid key, or wrong model name.",
+            401: "Key rejected by this server.",
+            402: "No credit/balance on the account.",
+            403: "Key not allowed for this model or API.",
+            404: "Model name or URL not found. Check GEMINI_MODEL / GEMINI_BASE_URL.",
+            429: "Quota or rate limit hit.",
+        }.get(status, "The provider returned an error; see provider_error.")
+    except Exception as exc:  # noqa: BLE001
+        report["problem"] = f"Could not reach the server: {type(exc).__name__}: {exc}"
+    return report
