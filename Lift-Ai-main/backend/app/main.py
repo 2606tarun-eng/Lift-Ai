@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import analytics, analyze, coach
+from app.api.routes import analytics, analyze, coach, logs
 from app.config import Settings, get_settings
 from app.schemas.lift import HealthResponse
 
@@ -70,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(analyze.router, prefix=resolved.api_v1_prefix)
     app.include_router(coach.router, prefix=resolved.api_v1_prefix)
     app.include_router(analytics.router, prefix=resolved.api_v1_prefix)
+    app.include_router(logs.router, prefix=resolved.api_v1_prefix)
 
     # Serve processed uploads / snapshots read-only. Mounted last so it can
     # never shadow API routes. StaticFiles checks the directory eagerly, hence

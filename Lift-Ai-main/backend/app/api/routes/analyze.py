@@ -20,6 +20,7 @@ from uuid import uuid4
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile, status
 
 from app.config import get_settings
+from app.db.client import persist_analysis_result
 from app.schemas.lift import (
     AnalysisResult,
     DemoCase,
@@ -453,6 +454,9 @@ def _run_cv_job(
             record.status = "failed"
             record.error = f"{type(exc).__name__}: {exc}"
         return
+    # Best-effort logging into Supabase's free Postgres tier. No-op when the
+    # service-role key is absent, and never allowed to fail the analysis job.
+    persist_analysis_result("demo-user", result)
     with _JOBS_LOCK:
         record.status = "completed"
         record.result = result

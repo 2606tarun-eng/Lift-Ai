@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
+import re
+from collections.abc import Callable
 from typing import Final
 
 import httpx
@@ -170,22 +173,68 @@ def _call_gemini(api_key: str, model: str, measured: str) -> str:
     return "".join(part.get("text", "") for part in parts).strip()
 
 
+def _call_cortex(measured: str) -> str:
+    """Coaching via Snowflake Cortex AI (sponsor service, free-trial credits).
+
+    Only measured results are sent to the model - never personal data or the
+    video itself. Requires SNOWFLAKE_ACCOUNT / USER / PASSWORD (and optionally
+    WAREHOUSE / ROLE); the model is configurable with SNOWFLAKE_CORTEX_MODEL.
+    """
+    settings = get_settings()
+    model = os.getenv("SNOWFLAKE_CORTEX_MODEL", "mistral-large2")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", model):
+        raise ValueError("Invalid SNOWFLAKE_CORTEX_MODEL")
+    prompt = f"{_COACH_SYSTEM}\n\nMEASURED RESULTS:\n{measured}\n\nCoaching text (3-4 short sentences):"
+
+    from snowflake.connector import connect
+
+    connection = connect(
+        account=settings.snowflake_account,
+        user=settings.snowflake_user,
+        password=settings.snowflake_password,
+        role=settings.snowflake_role or None,
+        warehouse=settings.snowflake_warehouse or None,
+        database=settings.snowflake_database,
+        schema=settings.snowflake_schema,
+        application="liftguard_ai_coach",
+    )
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            f"SELECT SNOWFLAKE.CORTEX.COMPLETE('{model}', ?)",
+            (prompt,),
+        )
+        row = cursor.fetchone()
+        return str(row[0]).strip() if row and row[0] else ""
+    finally:
+        connection.close()
+
+
 @router.post("/explain", response_model=CoachExplainResponse)
 def explain_results(payload: CoachExplainRequest) -> CoachExplainResponse:
-    """Turn measured results into coaching text (Claude, else Gemini, else a template)."""
+    """Turn measured results into coaching text (Cortex, Claude, Gemini, template)."""
     settings = get_settings()
     measured = _measured_text(payload)
-    attempts: list[tuple[str, str]] = []
+    attempts: list[tuple[str, Callable[[], str]]] = []
+    if settings.snowflake_account and settings.snowflake_user and settings.snowflake_password:
+        attempts.append(("snowflake_cortex", lambda: _call_cortex(measured)))
     if settings.anthropic_api_key:
-        attempts.append(("claude", settings.anthropic_api_key))
+        attempts.append(
+            (
+                "claude",
+                lambda: _call_claude(settings.anthropic_api_key, settings.anthropic_model, measured),
+            )
+        )
     if settings.gemini_api_key:
-        attempts.append(("gemini", settings.gemini_api_key))
-    for source, key in attempts:
+        attempts.append(
+            (
+                "gemini",
+                lambda: _call_gemini(settings.gemini_api_key, settings.gemini_model, measured),
+            )
+        )
+    for source, generate in attempts:
         try:
-            if source == "claude":
-                text = _call_claude(key, settings.anthropic_model, measured)
-            else:
-                text = _call_gemini(key, settings.gemini_model, measured)
+            text = generate()
             if text:
                 return CoachExplainResponse(summary=text, source=source)  # type: ignore[arg-type]
         except Exception:  # noqa: BLE001 - coaching text must never break the analysis flow

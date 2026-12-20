@@ -85,43 +85,59 @@ export interface UploadVideoOptions {
 }
 
 /** POST /api/v1/analyze/upload - multipart video upload, returns a job handle. */
-export function uploadVideo(file: File, options: UploadVideoOptions): Promise<UploadAccepted> {
+export function uploadVideo(
+  file: File,
+  options: UploadVideoOptions,
+  signal?: AbortSignal,
+): Promise<UploadAccepted> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("exercise", options.exercise);
   formData.append("target_reps", String(options.targetReps));
   formData.append("peak_weight_kg", String(options.peakWeightKg));
-  return apiFetch<UploadAccepted>("/analyze/upload", { method: "POST", body: formData });
+  return apiFetch<UploadAccepted>("/analyze/upload", { method: "POST", body: formData, signal });
 }
 
 /** GET /api/v1/analyze/{job_id} - poll job status (and result once completed). */
-export function getJobStatus(jobId: string): Promise<JobStatusResponse> {
-  return apiFetch<JobStatusResponse>(`/analyze/${encodeURIComponent(jobId)}`);
+export function getJobStatus(jobId: string, signal?: AbortSignal): Promise<JobStatusResponse> {
+  return apiFetch<JobStatusResponse>(`/analyze/${encodeURIComponent(jobId)}`, { signal });
 }
 
 export interface WaitForAnalysisOptions {
   pollIntervalMs?: number;
   timeoutMs?: number;
+  /** Abort the polling loop (used by the Cancel button in the dashboard). */
+  signal?: AbortSignal;
 }
 
-/** Poll a job until it completes, throwing on failure or timeout. */
+/** Poll a job until it completes, throwing on failure, timeout or cancellation. */
 export async function waitForAnalysis(
   jobId: string,
   options: WaitForAnalysisOptions = {},
 ): Promise<AnalysisResult> {
   const pollIntervalMs = options.pollIntervalMs ?? 1000;
   const timeoutMs = options.timeoutMs ?? 120_000;
+  const signal = options.signal;
   const startedAt = Date.now();
 
   for (;;) {
-    const job = await getJobStatus(jobId);
+    if (signal?.aborted) throw new ApiError("Analysis cancelled.");
+    const job = await getJobStatus(jobId, signal);
     if (job.status === "completed" && job.result) return job.result;
     if (job.status === "failed") throw new ApiError(job.error ?? "Analysis job failed.");
     if (Date.now() - startedAt > timeoutMs) {
       throw new ApiError(`Timed out waiting for analysis job ${jobId}.`);
     }
     await new Promise<void>((resolve) => {
-      globalThis.setTimeout(resolve, pollIntervalMs);
+      const timer = globalThis.setTimeout(resolve, pollIntervalMs);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          globalThis.clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
     });
   }
 }
@@ -146,7 +162,7 @@ export function fetchCoachRecommendations(
 
 export interface CoachExplanation {
   summary: string;
-  source: "claude" | "gemini" | "template";
+  source: "snowflake_cortex" | "claude" | "gemini" | "template";
 }
 
 /** POST /api/v1/coach/explain - measured results in, coaching text out. */

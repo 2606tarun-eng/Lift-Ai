@@ -27,6 +27,10 @@ export type Clip = { name: string; url: string };
 
 export type AnalysisStatus = "idle" | "analyzing" | "done" | "error";
 
+/** Which model (or the deterministic template) wrote the coaching cue. */
+export type CoachSource = "snowflake_cortex" | "snowflake_cortex" | "claude" | "gemini" | "template";
+export type CoachText = { text: string; source: CoachSource };
+
 export interface LiftGuardStore {
   analysis: AnalysisResult | null;
   setAnalysis: (analysis: AnalysisResult | null) => void;
@@ -34,8 +38,8 @@ export interface LiftGuardStore {
   setAnalysisStatus: (status: AnalysisStatus) => void;
   analysisError: string;
   setAnalysisError: (message: string) => void;
-  coach: { text: string; source: "claude" | "gemini" | "template" } | null;
-  setCoach: (coach: { text: string; source: "claude" | "gemini" | "template" } | null) => void;
+  coach: CoachText | null;
+  setCoach: (coach: CoachText | null) => void;
   liftId: LiftId;
   setLiftId: (id: LiftId) => void;
   mode: Mode;
@@ -62,7 +66,7 @@ export function LiftGuardProvider({ children }: { children: ReactNode }) {
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [analysisStatus, setAnalysisStatus] = useState<AnalysisStatus>("idle");
   const [analysisError, setAnalysisError] = useState("");
-  const [coach, setCoach] = useState<{ text: string; source: "claude" | "gemini" | "template" } | null>(null);
+  const [coach, setCoach] = useState<CoachText | null>(null);
   const [liftId, setLiftId] = useState<LiftId>("deadlift");
   const [mode, setMode] = useState<Mode>("Lumbar Rounding");
   const [time, setTime] = useState(3);

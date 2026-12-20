@@ -152,7 +152,7 @@ class CoachExplainResponse(LiftModel):
     """Plain-language coaching summary; ``source`` says which model (or the template) wrote it."""
 
     summary: str
-    source: Literal["claude", "gemini", "template"]
+    source: Literal["snowflake_cortex", "claude", "gemini", "template"]
 
 
 class HealthResponse(LiftModel):

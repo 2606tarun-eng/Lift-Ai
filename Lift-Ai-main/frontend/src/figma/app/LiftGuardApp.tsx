@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { MODES, useLiftGuardStore } from './state'
-import type { Clip, Mode } from './state'
+import type { Clip, CoachText, Mode } from './state'
 import type { AnalysisResult } from '@/types'
 import { API_BASE_URL, fetchCoachExplanation, uploadVideo, waitForAnalysis } from '@/services/api'
 
@@ -171,8 +171,8 @@ function ParticleField() {
 
 function Landing({ choose, signIn }: { choose: (lift: Lift) => void; signIn: () => void }) {
   const features: { icon: IconName; name: string; desc: string }[] = [
-    { icon: 'pulse', name: 'Pose tracking', desc: 'Preview MediaPipe pose tracking' },
-    { icon: 'camera', name: 'Error snapshots', desc: 'Compare form at the demo breakpoint' },
+    { icon: 'pulse', name: 'Pose tracking', desc: 'MediaPipe pose tracking on a side-on deadlift clip' },
+    { icon: 'camera', name: 'Error snapshots', desc: 'Auto-paused rounded-back frame with skeleton overlay' },
     { icon: 'chart', name: 'Strength analytics', desc: 'Explore sample Snowflake strength trends' },
   ]
   return <div className="flex min-h-svh flex-col lg:[@media(min-height:600px)]:h-svh">
@@ -239,10 +239,11 @@ function getSummary(lift: Lift, mode: Mode) {
 }
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 
-function Analysis({ lift, summary, mode, setMode, time, setTime, clip, setClip, overlay, autoPause, status, statusMessage, onUpload, onSample }: {
+function Analysis({ lift, summary, mode, setMode, time, setTime, clip, setClip, overlay, autoPause, status, statusMessage, onUpload, onSample, onReanalyze, onCancel, onRetry, canReanalyze }: {
   lift: Lift; summary: Summary; mode: Mode; setMode: (mode: Mode) => void; time: number; setTime: (n: number) => void;
   clip: Clip | null; setClip: (clip: Clip | null) => void; overlay: boolean; autoPause: boolean;
   status: 'idle' | 'analyzing' | 'done' | 'error'; statusMessage: string; onUpload: (file: File) => void; onSample: (kind: 'correct' | 'rounded') => void;
+  onReanalyze: () => void; onCancel: () => void; onRetry: () => void; canReanalyze: boolean;
 }) {
   const [playing,setPlaying] = useState(false)
   const [drop,setDrop] = useState(false)
@@ -301,7 +302,9 @@ function Analysis({ lift, summary, mode, setMode, time, setTime, clip, setClip, 
     </div>
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
       <button className={btn} onClick={() => { setDrop(!drop); setPlaying(false); video.current?.pause() }}><Icon name="upload" size={16} /> Change Video</button>
-      <button className="inline-flex min-h-11 items-center gap-2 rounded-md px-3 font-medium text-muted transition-colors hover:bg-raised hover:text-chalk" onClick={() => { if (clip) { if (video.current) video.current.currentTime = 0; setNotice('Local video reset. Re-analysis is available only for demo scenarios.') } else { setDrop(false); crossed.current = false; setTime(0); setPlaying(true); setNotice('Replaying demo analysis.') } }}><Icon name="refresh" size={16} /> Re-analyze</button>
+      <button className="inline-flex min-h-11 items-center gap-2 rounded-md px-3 font-medium text-muted transition-colors hover:bg-raised hover:text-chalk" onClick={() => { if (clip) { if (canReanalyze) { if (video.current) video.current.currentTime = 0; setNotice(''); onReanalyze() } else { setDrop(true); setNotice('Choose the video again to re-run the analysis.') } } else { setDrop(false); crossed.current = false; setTime(0); setPlaying(true); setNotice('Replaying demo analysis.') } }}><Icon name="refresh" size={16} /> Re-analyze</button>
+      {status === 'analyzing' && <button className={btn} onClick={() => { onCancel(); setNotice('Analysis cancelled.') }}><Icon name="close" size={16} /> Cancel</button>}
+      {status === 'error' && <button className={lightBtn} onClick={() => { setNotice(''); onRetry() }}><Icon name="refresh" size={16} /> Retry</button>}
     </div>
     <div role="group" aria-label="Demo Mode" className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-line pt-1.5"><span className="mr-1 text-muted lg:sr-only xl:not-sr-only">Demo Mode</span>{modes.map(m => <button key={m} aria-pressed={m === mode && !clip} onClick={() => demo(m)} className={`min-h-11 rounded-md border px-2 transition-colors hover:border-[#777b7c] ${m === mode && !clip ? 'border-[#5c6163] bg-raised text-chalk' : 'border-transparent text-muted'}`}>{m}</button>)}</div>
     {lift.id === 'deadlift' && <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line pt-1.5"><span className="mr-1 text-muted">Pre-analysed samples</span><button className={btn} onClick={() => onSample('correct')}>Correct rep</button><button className={btn} onClick={() => onSample('rounded')}>Rounded-back rep</button></div>}
@@ -315,7 +318,7 @@ function Insights({ summary, time }: { summary: Summary; time: number }) {
       {(summary.real ? [['Trunk peak',`${summary.spine}°`],['Min hip',`${summary.hip}°`],['Bar Path','n/a'],['Reps',`${summary.real.reps}`]] : [['Spine',`${summary.spine}°`],['Hip',`${summary.hip}°`],['Bar Path',summary.path],['Reps',`${Math.min(5, 1 + Math.floor(time / 1.5))}/5`]]).map(([key,value],i) => <div key={key} className={`flex min-w-0 flex-wrap items-center justify-between gap-x-2 border-line px-2.5 py-1.5 ${i < 2 ? 'border-b' : ''} ${i % 2 === 0 ? 'border-r' : ''}`}><dt className="text-muted">{key}</dt><dd className="font-semibold">{value}</dd></div>)}
     </dl>
     <div className={`mt-2 rounded-lg border px-2.5 py-2 ${summary.good ? sage : rust}`}><div className="flex items-center gap-2 text-xs font-semibold tracking-[.08em]"><Icon name={summary.good ? 'check' : 'warn'} size={15} />{summary.good ? 'CORRECT FORM' : summary.real ? (summary.real.faultTime === null ? 'NO REP FOUND' : `ERROR DETECTED · ${clock(summary.real.faultTime)}`) : 'ERROR DETECTED · 0:03'}</div><p className="mt-1 font-medium">{summary.issue}</p></div>
-    <p className="mt-2 text-muted"><strong className="font-semibold text-chalk">Coaching cue:</strong> {summary.cue}{(summary.real?.coachSource === 'claude' || summary.real?.coachSource === 'gemini') && <span className="ml-1 text-xs">(written by {summary.real.coachSource === 'claude' ? 'Claude' : 'Gemini'} from the measured angles)</span>}</p>
+    <p className="mt-2 text-muted"><strong className="font-semibold text-chalk">Coaching cue:</strong> {summary.cue}{summary.real && ['snowflake_cortex', 'claude', 'gemini'].includes(summary.real.coachSource) && <span className="ml-1 text-xs">(written by {summary.real.coachSource === 'snowflake_cortex' ? 'Snowflake Cortex AI' : summary.real.coachSource === 'claude' ? 'Claude' : 'Gemini'} from the measured angles)</span>}</p>
     {summary.real && <ul className="mt-2 list-disc space-y-1 pl-4 text-muted">{summary.real.verdicts.slice(0, 3).map(line => <li key={line}>{line}</li>)}</ul>}
   </Panel>
 }
@@ -415,9 +418,9 @@ function Secondary({ path, lift, summary, go, saved, setSaved }: { path: string;
     <p className="mt-4 text-muted">Sample discussions only. Posting and shared accounts are not connected.</p>
   </>
   return <><div className="grid gap-4 lg:grid-cols-3">{([
-    ['01. Capture a lift','camera','Choose a movement and record a steady side-profile clip with the whole body and barbell in frame.'],
-    ['02. Review biomechanics','pulse','The proposed MediaPipe and OpenCV engine tracks pose, lift phases, and reps. This prototype uses sample landmarks and breakpoints.'],
-    ['03. Track your progress','chart','Compare snapshots, try a suggested accessory drill, and explore sample trends. Snowflake reporting is not connected.'],
+    ['01. Capture a lift','camera','Choose Deadlift and record a steady side-profile clip with your whole body and the barbell in frame, from setup to lockout.'],
+    ['02. Review biomechanics','pulse','MediaPipe Pose and OpenCV track your deadlift from the clip: rep count, trunk angle, and an auto-paused rounded-back frame with a skeleton overlay. Squat and bench analysis are coming next.'],
+    ['03. Track your progress','chart','Compare snapshots, save a suggested accessory drill, and explore sample strength trends. Coaching cues come from Snowflake Cortex AI (or a built-in template offline), using only your measured angles.'],
   ] as const).map(([title,icon,text]) => <Panel key={title} title={title} icon={icon}><p className="text-muted">{text}</p></Panel>)}</div><button className={`${lightBtn} mt-4`} onClick={() => go('/select')}>Choose an exercise <Icon name="arrow" /></button></>
 }
 
@@ -434,6 +437,26 @@ function useMediaQuery(query: string) {
   return matches
 }
 
+/* -- Last analysed session, kept in this browser so a page refresh does not lose it -- */
+type SavedOrigin = { kind: 'sample'; sample: 'correct' | 'rounded' } | { kind: 'upload' }
+type SavedSession = { v: 1; analysis: AnalysisResult; coach: CoachText | null; clip: { name: string; url: string }; origin: SavedOrigin }
+const SESSION_KEY = 'liftguard:last-session'
+function readSavedSession(): SavedSession | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<SavedSession> | null
+    if (!parsed || parsed.v !== 1 || !parsed.analysis || !parsed.clip?.url || !parsed.origin) return null
+    return parsed as SavedSession
+  } catch { return null }
+}
+function writeSavedSession(session: SavedSession) {
+  try { window.localStorage.setItem(SESSION_KEY, JSON.stringify(session)) } catch { /* storage full or unavailable */ }
+}
+function clearSavedSession() {
+  try { window.localStorage.removeItem(SESSION_KEY) } catch { /* ignore */ }
+}
+
 export default function LiftGuardApp() {
   // Next.js owns the URL: usePathname() replaces the Figma export's local path state
   // and useRouter() replaces its window.history.pushState/popstate handling.
@@ -442,7 +465,7 @@ export default function LiftGuardApp() {
   const path = (rawPath ?? '/').replace(/\/$/, '') || '/'
   // Workspace state persists across route changes through the provider in src/app/layout.tsx.
   const store = useLiftGuardStore()
-  const { mode, setMode, time, setTime, clip, setClip, overlay, setOverlay, autoPause, setAutoPause, particlesOn, setParticlesOn, saved, setSaved, collapsed, setCollapsed } = store
+  const { mode, setMode, time, setTime, clip, setClip, overlay, setOverlay, autoPause, setAutoPause, particlesOn, setParticlesOn, saved, setSaved, collapsed, setCollapsed, setLiftId } = store
   const lift = lifts.find(l => l.id === store.liftId) ?? lifts[0]
   // Below lg (1024px) the sidebar auto-collapses to its 72px icon rail so the
   // Analysis Engine keeps its video + results two-column arrangement there too.
@@ -455,44 +478,87 @@ export default function LiftGuardApp() {
   const [seekVersion,setSeekVersion] = useState(0)
   const { analysis, setAnalysis, analysisStatus, setAnalysisStatus, analysisError, setAnalysisError, coach, setCoach } = store
   const summary: Summary = analysis && clip ? getRealSummary(analysis, coach) : getSummary(lift,mode)
-  // Dropping the local clip (demo mode, lift change) also drops its analysis.
-  useEffect(() => { if (!clip) { setAnalysis(null); setAnalysisStatus('idle'); setAnalysisError(''); setCoach(null) } }, [clip, setAnalysis, setAnalysisStatus, setAnalysisError, setCoach])
   const jobToken = useRef(0)
-  async function finishAnalysis(result: AnalysisResult, token: number) {
+  const abortRef = useRef<AbortController | null>(null)
+  const lastJob = useRef<{ kind: 'upload'; file: File } | { kind: 'sample'; sample: 'correct' | 'rounded' } | null>(null)
+  const hadClip = useRef(false)
+  // Dropping the local clip (demo mode, lift change) also drops its analysis and the saved session.
+  useEffect(() => {
+    if (clip) { hadClip.current = true; return }
+    if (hadClip.current) { hadClip.current = false; clearSavedSession() }
+    setAnalysis(null); setAnalysisStatus('idle'); setAnalysisError(''); setCoach(null)
+  }, [clip, setAnalysis, setAnalysisStatus, setAnalysisError, setCoach])
+  // Restore the last analysed session after a page refresh (kept in this browser only).
+  useEffect(() => {
+    if (path !== '/dashboard') return
+    const savedSession = readSavedSession()
+    if (!savedSession) return
+    if (savedSession.origin.kind === 'sample') lastJob.current = { kind: 'sample', sample: savedSession.origin.sample }
+    hadClip.current = true
+    setLiftId('deadlift')
+    setClip({ name: savedSession.clip.name, url: savedSession.clip.url })
+    setAnalysis(savedSession.analysis); setCoach(savedSession.coach); setAnalysisStatus('done'); setAnalysisError('')
+  }, [path, setAnalysis, setAnalysisStatus, setAnalysisError, setCoach, setClip, setLiftId])
+  async function finishAnalysis(result: AnalysisResult, token: number, clipInfo: { name: string; url: string }, origin: SavedOrigin) {
+    if (jobToken.current !== token) return
     setAnalysis(result); setAnalysisStatus('done'); setAnalysisError('')
+    writeSavedSession({ v: 1, analysis: result, coach: null, clip: clipInfo, origin })
     try {
       const explained = await fetchCoachExplanation(result)
-      if (jobToken.current === token) setCoach({ text: explained.summary, source: explained.source })
+      if (jobToken.current !== token) return
+      const nextCoach: CoachText = { text: explained.summary, source: explained.source }
+      setCoach(nextCoach)
+      writeSavedSession({ v: 1, analysis: result, coach: nextCoach, clip: clipInfo, origin })
     } catch { /* coaching text is optional; the measured results already show */ }
   }
   async function analyseUpload(file: File) {
+    lastJob.current = { kind: 'upload', file }
+    abortRef.current?.abort()
+    const controller = new AbortController(); abortRef.current = controller
+    clearSavedSession()
     const token = ++jobToken.current
     setAnalysis(null); setCoach(null); setAnalysisStatus('analyzing'); setAnalysisError('')
     try {
-      const accepted = await uploadVideo(file, { exercise: 'deadlift', targetReps: 1, peakWeightKg: 0 })
-      const result = await waitForAnalysis(accepted.job_id, { pollIntervalMs: 800 })
-      if (jobToken.current === token) await finishAnalysis(result, token)
-    } catch (error) {
+      const accepted = await uploadVideo(file, { exercise: 'deadlift', targetReps: 1, peakWeightKg: 0 }, controller.signal)
+      const result = await waitForAnalysis(accepted.job_id, { pollIntervalMs: 800, signal: controller.signal })
       if (jobToken.current !== token) return
+      await finishAnalysis(result, token, { name: file.name, url: media(result.video_url) }, { kind: 'upload' })
+    } catch (error) {
+      if (jobToken.current !== token || controller.signal.aborted) return
       setAnalysisStatus('error'); setAnalysisError(error instanceof Error ? error.message : 'Analysis failed.')
     }
   }
   async function loadSample(kind: 'correct' | 'rounded') {
+    lastJob.current = { kind: 'sample', sample: kind }
+    abortRef.current?.abort()
+    const controller = new AbortController(); abortRef.current = controller
+    clearSavedSession()
     const token = ++jobToken.current
     setAnalysis(null); setCoach(null); setAnalysisStatus('analyzing'); setAnalysisError('')
     try {
-      const response = await fetch(`/demos/real/${kind}.json`)
+      const response = await fetch(`/demos/real/${kind}.json`, { signal: controller.signal })
       if (!response.ok) throw new Error('Sample result not found.')
       const result = (await response.json()) as AnalysisResult
       if (jobToken.current !== token) return
       setClip({ name: `${kind}.mp4`, url: `/demos/real/${kind}.mp4` })
-      await finishAnalysis(result, token)
+      await finishAnalysis(result, token, { name: `${kind}.mp4`, url: `/demos/real/${kind}.mp4` }, { kind: 'sample', sample: kind })
     } catch (error) {
-      if (jobToken.current !== token) return
+      if (jobToken.current !== token || controller.signal.aborted) return
       setAnalysisStatus('error'); setAnalysisError(error instanceof Error ? error.message : 'Could not load the sample.')
     }
   }
-  const statusMessage = analysisStatus === 'analyzing' ? 'Analyzing your lift with pose tracking…' : analysisStatus === 'error' ? `Could not analyse this video (${analysisError}). Playback only: the numbers shown are demo data.` : ''
+  function cancelAnalysis() {
+    abortRef.current?.abort(); abortRef.current = null
+    jobToken.current += 1
+    setAnalysis(null); setCoach(null); setAnalysisStatus('idle'); setAnalysisError('')
+  }
+  function rerunLastJob() {
+    const job = lastJob.current
+    if (!job) return
+    if (job.kind === 'upload') void analyseUpload(job.file)
+    else void loadSample(job.sample)
+  }
+  const statusMessage = analysisStatus === 'analyzing' ? 'Analyzing your lift with pose tracking…' : analysisStatus === 'error' ? `Could not analyse this video (${analysisError}). Retry, or upload again — demo numbers are shown until then.` : ''
   const current = nav.find(n => n.url === path) ?? nav[0]
 
   const go: Go = target => {
@@ -543,11 +609,11 @@ export default function LiftGuardApp() {
           </div>
           {page === '/dashboard' ?
             <div className="grid gap-3 md:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)] xl:gap-4">
-              <Analysis key={`${lift.id}-${seekVersion}`} lift={lift} summary={summary} mode={mode} setMode={setMode} time={time} setTime={setTime} clip={clip} setClip={setClip} overlay={overlay} autoPause={autoPause} status={analysisStatus} statusMessage={statusMessage} onUpload={analyseUpload} onSample={loadSample} />
+              <Analysis key={`${lift.id}-${seekVersion}`} lift={lift} summary={summary} mode={mode} setMode={setMode} time={time} setTime={setTime} clip={clip} setClip={setClip} overlay={overlay} autoPause={autoPause} status={analysisStatus} statusMessage={statusMessage} onUpload={analyseUpload} onSample={loadSample} onReanalyze={rerunLastJob} onCancel={cancelAnalysis} onRetry={rerunLastJob} canReanalyze={lastJob.current !== null} />
               <aside aria-label="Analysis results" className="flex min-h-0 min-w-0 flex-col gap-3"><Insights summary={summary} time={time} /><Snapshots lift={lift} summary={summary} seek={n => { setClip(null); setTime(n); setSeekVersion(v => v+1) }} /></aside>
             </div>
           : <Secondary key={page} path={page} lift={lift} summary={summary} go={go} saved={saved} setSaved={setSaved} />}
-          {page !== '/dashboard' && <footer className="mt-5 flex flex-wrap justify-between gap-2 border-t border-line py-4 text-muted"><span>LiftGuard AI · Frontend prototype</span><span>Sample analytics · Local session only</span></footer>}
+          {page !== '/dashboard' && <footer className="mt-5 flex flex-wrap justify-between gap-2 border-t border-line py-4 text-muted"><span>LiftGuard AI · Deadlift form coach (demo)</span><span>Sample analytics · Last analysis saved in this browser</span></footer>}
         </div>
         </main>
       </div>
