@@ -1,5 +1,9 @@
 ﻿name: Keep Render free service warm
 
+# Render Free sleeps after ~15 minutes of inactivity; the first request after
+# sleep can take ~1 minute. This pings /health every 10 minutes so the demo is
+# always warm. Public URL, no secrets required.
+
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -7,10 +11,15 @@ on:
 
 jobs:
   ping:
-    if: ${{ vars.RENDER_URL != '' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Ping /health
-        run: curl -fsS "$RENDER_URL/health" || true
-        env:
-          RENDER_URL: ${{ vars.RENDER_URL }}
+      - name: Ping API health
+        run: |
+          for attempt in 1 2 3; do
+            if curl -fsS --max-time 90 https://liftguard-api.onrender.com/health; then
+              echo "API warm"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "API did not respond; continuing (Render will wake it on the next request)."
