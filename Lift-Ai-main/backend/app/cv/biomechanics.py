@@ -39,6 +39,12 @@ TRUNK_ANGLE_CAP_DEG: Final[float] = 110.0  # clip tracker glitch frames
 MEDIAN_FILTER_WINDOW: Final[int] = 5
 MIN_REP_RANGE_DEG: Final[float] = 25.0  # trunk must move at least this much to count reps
 
+# BETA rule (unvalidated on labelled hip-rise clips): at 20% of bar travel,
+# hips should not rise more than 2x as far as the bar. Informational only -
+# it never changes the form score or the fault list.
+EARLY_HIP_RISE_RATIO: Final[float] = 2.0
+MIN_BAR_TRAVEL_NORM: Final[float] = 0.05  # too little visible bar travel to assess
+
 # Legacy lean thresholds, only used by the generic frame helpers below.
 SPINE_WARN_DEG: Final[float] = 24.0
 SPINE_ERROR_DEG: Final[float] = 32.0
@@ -337,6 +343,87 @@ def is_rounded_back(rep_trunk: Sequence[float]) -> tuple[bool, float]:
     return p90 > ROUNDED_BACK_TRUNK_P90_DEG, p90
 
 
+@dataclass(frozen=True, slots=True)
+class HipRiseBeta:
+    """Informational result of the early-hip-rise BETA rule (never affects score)."""
+
+    status: Literal["clear", "flagged", "not_assessable"]
+    reps_assessed: int
+    flagged_reps: list[int]  # 1-based
+    timestamp_sec: float | None
+    worst_ratio: float | None
+
+
+def assess_hip_rise(
+    usable: Sequence[tuple[int, PoseDetection, float, float]],
+    windows: Sequence[RepWindow],
+) -> HipRiseBeta:
+    """Compare hip rise against bar rise during the first 20% of each pull.
+
+    Uses normalised image y (grows downward): the bottom of a rep has the
+    largest y. A rep is flagged when the hips rise more than
+    ``EARLY_HIP_RISE_RATIO`` times as far as the bar. Returns
+    ``not_assessable`` when wrists are missing or the bar barely moves.
+    """
+    assessed = 0
+    flagged: list[int] = []
+    worst: float | None = None
+    flagged_ts: float | None = None
+
+    for rep_number, window in enumerate(windows, start=1):
+        bar_y: list[float] = []
+        hip_y: list[float] = []
+        times: list[float] = []
+        for index in range(window.start, window.end + 1):
+            detection = usable[index][1]
+            bar = _mid(detection.landmarks, "left_wrist", "right_wrist")
+            hip = _mid(detection.landmarks, "left_hip", "right_hip")
+            if bar is None or hip is None:
+                continue
+            bar_y.append(bar[1])
+            hip_y.append(hip[1])
+            times.append(float(detection.timestamp_sec))
+        if not bar_y:
+            continue
+
+        bar_bottom, bar_top = max(bar_y), min(bar_y)
+        travel = bar_bottom - bar_top
+        if travel < MIN_BAR_TRAVEL_NORM:
+            continue
+        hip_bottom = max(hip_y)
+        ratios = [
+            (hip_bottom - hip_y[i]) / (bar_bottom - bar_y[i])
+            for i in range(len(bar_y))
+            if bar_bottom - bar_y[i] > 1e-6
+        ]
+        if not ratios:
+            continue
+        assessed += 1
+        ratio = max(ratios)
+        worst = ratio if worst is None else max(worst, ratio)
+        if ratio > EARLY_HIP_RISE_RATIO:
+            flagged.append(rep_number)
+            if flagged_ts is None:
+                target = bar_bottom - 0.2 * travel
+                first = next(i for i, value in enumerate(bar_y) if value <= target)
+                flagged_ts = round(times[first], 3)
+
+    status: Literal["clear", "flagged", "not_assessable"]
+    if assessed == 0:
+        status = "not_assessable"
+    elif flagged:
+        status = "flagged"
+    else:
+        status = "clear"
+    return HipRiseBeta(
+        status=status,
+        reps_assessed=assessed,
+        flagged_reps=flagged,
+        timestamp_sec=flagged_ts,
+        worst_ratio=round(worst, 3) if worst is not None else None,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Report + analyzer
 # ---------------------------------------------------------------------------
@@ -374,6 +461,7 @@ class BiomechanicsReport:
     target_reps: int
     form_score_pct: float
     rep_verdicts: list[RepVerdict]
+    hip_rise_beta: HipRiseBeta
 
 
 class BiomechanicsAnalyzer:
@@ -475,4 +563,5 @@ class BiomechanicsAnalyzer:
             target_reps=self._target_reps,
             form_score_pct=form_score_pct,
             rep_verdicts=verdicts,
+            hip_rise_beta=assess_hip_rise(usable, windows),
         )
