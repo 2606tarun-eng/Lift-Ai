@@ -162,11 +162,7 @@ export function fetchCoachRecommendations(
 
 export interface CoachExplanation {
   summary: string;
-<<<<<<< HEAD
-  source: "snowflake_cortex" | "claude" | "gemini" | "template";
-=======
   source: "gemini" | "template";
->>>>>>> 54fc4c1 (Switch coaching to Gemini via AICredits)
 }
 
 /** POST /api/v1/coach/explain - measured results in, coaching text out. */

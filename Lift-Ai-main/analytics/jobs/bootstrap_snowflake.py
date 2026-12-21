@@ -2,7 +2,7 @@
 """One-shot Snowflake bootstrap for the LiftGuard AI hackathon demo.
 
 Creates the warehouse, database, schema and tables the backend expects, then
-smoke-tests Snowflake Cortex AI (SNOWFLAKE.CORTEX.COMPLETE), which powers
+smoke-tests Snowflake Cortex AI (AI_COMPLETE), which powers
 POST /api/v1/coach/explain when Snowflake credentials are configured.
 
 Usage (from the Lift-Ai-main/ directory):
@@ -104,7 +104,7 @@ def main() -> int:
         for candidate in dict.fromkeys([model, "mistral-large2", "llama3.1-8b"]):
             try:
                 cursor.execute(
-                    "SELECT SNOWFLAKE.CORTEX.COMPLETE(%s, %s)",
+                    "SELECT AI_COMPLETE(%s, %s)",
                     (candidate, "Reply with the single word: ready"),
                 )
                 row = cursor.fetchone()
